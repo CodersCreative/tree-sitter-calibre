@@ -9,6 +9,7 @@
 
 const PREC = {
   primary: 150,
+  emit: 145,
   unary: 140,
   as: 130,
   power: 120,
@@ -39,7 +40,7 @@ const assignmentOperators = multiplicativeOperators
   .concat(shiftOperators)
   .concat(["&&", "||", "**"])
   .map((operator) => operator + "=")
-  .concat("=");
+  .concat(":=");
 
 const char = /[^"\n\\]+/;
 const terminator = choice(";", /\n/);
@@ -116,17 +117,8 @@ module.exports = grammar({
 
   conflicts: ($) => [
     [$.expression, $.key_value],
-    [$.list_literal, $.iter_expression, $.result_type],
-    [$.result_type],
-    [$.result_type, $.optional_type],
     [$.parameter_list, $.function_type],
     [$.scope_member_expression, $.scoped_type],
-    [$.scoped_type, $.result_type],
-    [$.scoped_type, $.optional_type],
-    [$.type_declaration, $.result_type],
-    [$.result_type, $.function_type],
-    [$.optional_type, $.function_type],
-    [$.expression, $.assignment_expression],
   ],
 
   rules: {
@@ -145,8 +137,9 @@ module.exports = grammar({
           $.stop_statement,
           $.type_declaration,
           $.defer_statement,
-          $.scope_definition,
           $.expression,
+          $.tag,
+        $.block,
         ),
       ),
 
@@ -154,12 +147,10 @@ module.exports = grammar({
       choice(
         $.ternary,
         $.not_expression,
-        $.special_binary_expression,
         $.type_binary_expression,
         $.binary_expression,
         $.try_expression,
         $.emit_expression,
-        $.debug_expression,
         $.identifier,
         $.func_expression,
         $.string_literal,
@@ -167,7 +158,6 @@ module.exports = grammar({
         $.float_literal,
         $.imaginary_literal,
         $.rune_literal,
-        $.scope,
         $.ref,
         $.deref,
         $.parens,
@@ -202,7 +192,6 @@ module.exports = grammar({
       prec.left(
         -50,
         seq(
-          optional($.scope_definition),
           choice(seq("let", optional("mut")), "const"),
           commaSep1(
             seq(optional("mut"), field("name", choice($.identifier, ".."))),
@@ -214,12 +203,18 @@ module.exports = grammar({
 
     defer_statement: ($) => seq("defer", $.statement),
 
-    scope_definition: ($) =>
+    block: ($) =>
       prec.left(
-        seq("=>", $.scope_attribute, optional($.scope_args), optional($.block)),
+        seq("=>", 
+        choice(
+          seq($.scope_attribute, $.scope_args),
+          seq(optional(seq($.scope_attribute, $.scope_args)), choice($.scope, $.statement)),
+        ))
       ),
-    scope_attribute: ($) => seq("@", $.identifier),
+    scope_attribute: ($) => prec.left(seq("@", $.identifier)),
+
     scope_args: ($) => seq("[", commaSep($.scope_arg), "]"),
+
     scope_arg: ($) =>
       seq(
         seq("$", $.identifier),
@@ -230,12 +225,12 @@ module.exports = grammar({
     type_declaration: ($) =>
       seq(
         "type",
-        field("name", $.field_identifier),
+        field("name", $.type_identifier),
         field(
           "generics",
           optional(seq(":<", commaSep($.type_identifier), ">")),
         ),
-        "=",
+        ":=",
         choice($.data_type, $.enum_declaration, $.struct_declaration),
       ),
 
@@ -249,13 +244,16 @@ module.exports = grammar({
       prec.left(
         seq(
           "struct",
-          optional($.key_type_list_object_val),
-          optional($.overload_block),
+          $.key_type_list_object_val,
         ),
       ),
 
-    overload_block: ($) =>
-      seq("@overload", "{", repeat($.var_declaration), "}"),
+    tag: ($) =>
+        seq("@", $.identifier, choice(
+          $.scope,
+          $.statement,
+        )
+    ),
 
     impl_declaration: ($) =>
       seq(
@@ -309,7 +307,6 @@ module.exports = grammar({
       seq(
         "fn",
         "match",
-        field("async", optional("async")),
         field("type", optional($.data_type)),
         field("default", optional(seq("=", $.statement))),
         field("return", optional(seq("->", $.data_type))),
@@ -362,6 +359,7 @@ module.exports = grammar({
           optional($.loop_type),
           field("body", $.block),
           optional(field("until", $.until)),
+          optional(field("otherwise", seq("else", $.block))),
         ),
       ),
 
@@ -373,7 +371,7 @@ module.exports = grammar({
             seq(field("name", $.identifier), "in", field("value", $.statement)),
           ),
           $.if_let_comparison,
-          $.statement,
+          $.expression,
         ),
       ),
 
@@ -382,12 +380,9 @@ module.exports = grammar({
         "fn",
         field("generics", optional(seq("<", commaSep($.type_identifier), ">"))),
         field("parameters", $.parameter_list),
-        field("async", optional("async")),
         field("result", optional(seq("->", $.data_type))),
         field("body", $.block),
       ),
-
-    block: ($) => seq("=>", $.statement),
 
     scope: ($) => prec(PREC.primary, seq("{", optional($.statement_list), "}")),
     statement_list: ($) => repeat1($.delimited_statement),
@@ -460,7 +455,7 @@ module.exports = grammar({
           $.string_literal,
           "const",
           $.identifier,
-          "=",
+          ":=",
           $.data_type,
           optional(seq("from", $.string_literal)),
           optional(seq("as", $.string_literal)),
@@ -553,7 +548,7 @@ module.exports = grammar({
       ),
 
     data_type: ($) =>
-      prec(
+      prec.left(
         PREC.primary,
         choice(
           "null",
@@ -562,6 +557,7 @@ module.exports = grammar({
           "float",
           "dyn",
           "bool",
+          "big",
           "str",
           "char",
           "range",
@@ -583,10 +579,12 @@ module.exports = grammar({
     pointer_type: ($) => seq("ptr", optional(seq(":<", $.data_type, ">"))),
     reference_type: ($) => prec.left(seq($.mutability, $.data_type)),
     tuple_type: ($) => seq("<", commaSep1($.data_type), ">"),
-    scoped_type: ($) => seq($.scope_identifier, "::", $.data_type),
-    result_type: ($) => choice(seq("!", $.data_type), seq($.data_type, "!"), seq($.data_type, "!", $.data_type)),
+    scoped_type: ($) => prec.left(seq($.scope_identifier, "::", $.data_type)),
+    result_type: ($) => 
+      prec.left(10, choice(seq("!", $.data_type),  seq($.data_type, "!", $.data_type))),
     list_type: ($) => seq("list", optional(seq(":<", $.data_type, ">"))),
-    optional_type: ($) => seq($.data_type, "?"),
+    optional_type: ($) => prec.left(10, seq($.data_type, "?")),
+    
     function_type: ($) =>
       seq(
         "fn",
@@ -596,18 +594,24 @@ module.exports = grammar({
         "->",
         $.data_type,
       ),
+
     generic_type: ($) => seq($.type_identifier, ":<", commaSep1($.data_type), ">"),
 
     ternary: ($) =>
       prec(
         PREC.primary,
         prec.left(
-          seq("(", $.expression, ")", "?", $.expression, ":", $.expression),
+          seq($.expression, choice(
+            seq("if?", $.expression),
+            seq("if!", $.expression, "else", $.expression),
+            seq("if", $.expression, "else", $.expression),
+        )),
         ),
       ),
 
     assignment_expression: ($) =>
       prec.left(
+        -10,
         seq(
           field("left", choice($.identifier, $.member_expression, $.ternary)),
           field("operator", choice(...assignmentOperators)),
@@ -621,15 +625,20 @@ module.exports = grammar({
         prec.left(
           seq(
             "try",
+            optional(
+              choice(
+                "!!",
+                "!",
+                "?",
+              )
+            ),
             $.expression,
             optional(seq(optional(seq(":", $.identifier)), $.block)),
           ),
         ),
       ),
 
-    emit_expression: ($) => prec(PREC.primary, seq("emit", $.expression)),
-
-    debug_expression: ($) => prec(PREC.primary, seq("debug", $.expression)),
+    emit_expression: ($) => prec(PREC.emit, seq("emit", $.expression)),
 
     not_expression: ($) =>
       prec(
@@ -662,6 +671,7 @@ module.exports = grammar({
           [PREC.or, "||"],
           [PREC.range, choice(...rangeOperators)],
           [PREC.power, "**"],
+          [PREC.in, "in"],
         ].map(([p, op]) =>
           _binary_op(
             p,
@@ -676,6 +686,8 @@ module.exports = grammar({
       choice(
         ...[
           [PREC.as, "as"],
+          [PREC.as, "as!"],
+          [PREC.as, "as?"],
           [PREC.is, "is"],
         ].map(([p, op]) =>
           _binary_op(
@@ -683,18 +695,6 @@ module.exports = grammar({
             field("left", $.expression),
             op,
             field("type", $.data_type),
-          ),
-        ),
-      ),
-
-    special_binary_expression: ($) =>
-      choice(
-        ...[[PREC.in, "in"]].map(([p, op]) =>
-          _binary_op(
-            p,
-            field("left", $.expression),
-            op,
-            field("type", $.statement),
           ),
         ),
       ),

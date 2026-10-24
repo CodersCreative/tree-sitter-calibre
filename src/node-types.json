@@ -77,11 +77,11 @@
             "named": false
           },
           {
-            "type": "<<=",
+            "type": ":=",
             "named": false
           },
           {
-            "type": "=",
+            "type": "<<=",
             "named": false
           },
           {
@@ -209,6 +209,10 @@
             "named": false
           },
           {
+            "type": "in",
+            "named": false
+          },
+          {
             "type": "|",
             "named": false
           },
@@ -235,9 +239,21 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": true,
       "types": [
+        {
+          "type": "scope",
+          "named": true
+        },
+        {
+          "type": "scope_args",
+          "named": true
+        },
+        {
+          "type": "scope_attribute",
+          "named": true
+        },
         {
           "type": "statement",
           "named": true
@@ -346,21 +362,6 @@
         },
         {
           "type": "type_identifier",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "debug_expression",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "expression",
           "named": true
         }
       ]
@@ -547,10 +548,6 @@
           "named": true
         },
         {
-          "type": "debug_expression",
-          "named": true
-        },
-        {
           "type": "deref",
           "named": true
         },
@@ -635,15 +632,7 @@
           "named": true
         },
         {
-          "type": "scope",
-          "named": true
-        },
-        {
           "type": "scope_member_expression",
-          "named": true
-        },
-        {
-          "type": "special_binary_expression",
           "named": true
         },
         {
@@ -725,16 +714,6 @@
     "type": "fn_match_declaration",
     "named": true,
     "fields": {
-      "async": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "async",
-            "named": false
-          }
-        ]
-      },
       "default": {
         "multiple": true,
         "required": false,
@@ -789,16 +768,6 @@
     "type": "func_expression",
     "named": true,
     "fields": {
-      "async": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "async",
-            "named": false
-          }
-        ]
-      },
       "body": {
         "multiple": false,
         "required": true,
@@ -1192,6 +1161,20 @@
           }
         ]
       },
+      "otherwise": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "else",
+            "named": false
+          }
+        ]
+      },
       "until": {
         "multiple": false,
         "required": false,
@@ -1244,11 +1227,11 @@
       "required": false,
       "types": [
         {
-          "type": "if_let_comparison",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "statement",
+          "type": "if_let_comparison",
           "named": true
         }
       ]
@@ -1465,21 +1448,6 @@
       "types": [
         {
           "type": "match_arm_start",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "overload_block",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "var_declaration",
           "named": true
         }
       ]
@@ -1728,29 +1696,6 @@
     }
   },
   {
-    "type": "scope_definition",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "block",
-          "named": true
-        },
-        {
-          "type": "scope_args",
-          "named": true
-        },
-        {
-          "type": "scope_attribute",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "scope_identifier",
     "named": true,
     "fields": {},
@@ -1841,42 +1786,6 @@
     }
   },
   {
-    "type": "special_binary_expression",
-    "named": true,
-    "fields": {
-      "left": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "expression",
-            "named": true
-          }
-        ]
-      },
-      "operator": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "in",
-            "named": false
-          }
-        ]
-      },
-      "type": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "statement",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "statement",
     "named": true,
     "fields": {},
@@ -1884,6 +1793,10 @@
       "multiple": false,
       "required": true,
       "types": [
+        {
+          "type": "block",
+          "named": true
+        },
         {
           "type": "defer_statement",
           "named": true
@@ -1905,11 +1818,11 @@
           "named": true
         },
         {
-          "type": "scope_definition",
+          "type": "stop_statement",
           "named": true
         },
         {
-          "type": "stop_statement",
+          "type": "tag",
           "named": true
         },
         {
@@ -1973,15 +1886,34 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": true,
-      "required": false,
+      "multiple": false,
+      "required": true,
       "types": [
         {
           "type": "key_type_list_object_val",
           "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "tag",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
         },
         {
-          "type": "overload_block",
+          "type": "scope",
+          "named": true
+        },
+        {
+          "type": "statement",
           "named": true
         }
       ]
@@ -2093,6 +2025,14 @@
             "named": false
           },
           {
+            "type": "as!",
+            "named": false
+          },
+          {
+            "type": "as?",
+            "named": false
+          },
+          {
             "type": "is",
             "named": false
           }
@@ -2141,7 +2081,7 @@
         "required": true,
         "types": [
           {
-            "type": "field_identifier",
+            "type": "type_identifier",
             "named": true
           }
         ]
@@ -2239,20 +2179,14 @@
           }
         ]
       }
-    },
-    "children": {
-      "multiple": false,
-      "required": false,
-      "types": [
-        {
-          "type": "scope_definition",
-          "named": true
-        }
-      ]
     }
   },
   {
     "type": "!",
+    "named": false
+  },
+  {
+    "type": "!!",
     "named": false
   },
   {
@@ -2376,6 +2310,10 @@
     "named": false
   },
   {
+    "type": ":=",
+    "named": false
+  },
+  {
     "type": ";",
     "named": false
   },
@@ -2436,10 +2374,6 @@
     "named": false
   },
   {
-    "type": "@overload",
-    "named": false
-  },
-  {
     "type": "[",
     "named": false
   },
@@ -2464,7 +2398,15 @@
     "named": false
   },
   {
-    "type": "async",
+    "type": "as!",
+    "named": false
+  },
+  {
+    "type": "as?",
+    "named": false
+  },
+  {
+    "type": "big",
     "named": false
   },
   {
@@ -2490,10 +2432,6 @@
   },
   {
     "type": "continue",
-    "named": false
-  },
-  {
-    "type": "debug",
     "named": false
   },
   {
@@ -2570,6 +2508,14 @@
   },
   {
     "type": "if",
+    "named": false
+  },
+  {
+    "type": "if!",
+    "named": false
+  },
+  {
+    "type": "if?",
     "named": false
   },
   {

@@ -62,11 +62,21 @@ module.exports = grammar({
     
     [$.expression, $._member_root_atom],
     [$.expression, $._member_root_compound],
+    [$._expression_rest, $._member_root_compound],
+    [$._expression_rest, $._member_root_atom],
     [$.scope_identifier, $._cast_type],
     [$.identifier_expression, $.scope_identifier],
     [$.named_scope],
     [$.named_scope, $.standalone_tag],
     [$.annotation, $.standalone_tag],
+    [$.generic_parameters, $.tuple_type],
+    [$.generic_expression, $.struct_literal],
+    [$.or_list, $.binary_expression],
+    [$.member_expression, $.parens],
+    [$.ternary, $.match_arm],
+    [$.ternary, $.iter_expression],
+    [$.ternary, $.generator_expression],
+    [$.ternary, $.loop_type],
     [$.string_literal, $.template_interpolation],
   ],
 
@@ -92,6 +102,7 @@ module.exports = grammar({
           $.test_declaration,
           $.type_declaration,
           $.trait_declaration,
+          $.type_annotation,
           $.expression,
           $.annotation,
           $.standalone_tag,
@@ -116,9 +127,12 @@ module.exports = grammar({
       choice($.identifier, seq("$", $.identifier)),
 
     generic_expression: ($) =>
-      seq(
-        choice($.identifier, seq("$", $.identifier)),
-        repeat1(seq(":<", commaSep1($.generic_argument), ">")),
+      prec(
+        PREC.primary,
+        seq(
+          choice($.identifier, seq("$", $.identifier)),
+          repeat1(seq(":<", commaSep1($.generic_argument), ">")),
+        ),
       ),
 
     field_identifier: ($) => alias($.identifier, $.field_identifier),
@@ -192,9 +206,10 @@ module.exports = grammar({
     shebang: (_) => token(/#![^\n]*/),
 
     // Expressions
-    expression: ($) =>
+    expression: ($) => choice($.ternary, $._expression_rest),
+
+    _expression_rest: ($) =>
       choice(
-        $.ternary,
         $.not_expression,
         $.type_binary_expression,
         $.is_expression,
@@ -268,8 +283,7 @@ module.exports = grammar({
         choice(
           seq(".", "(", commaSep($.expression), ")"),
           seq(
-            choice($.identifier_expression, "."),
-            optional(seq(":<", commaSep1($.generic_argument), ">")),
+            choice($.identifier_expression, $.generic_expression, "."),
             "{",
             commaSep($.struct_field),
             "}",
@@ -430,10 +444,13 @@ module.exports = grammar({
       ),
 
     generic_parameters: ($) =>
-      seq(
-        "<",
-        commaSep(seq($.dollar_identifier, optional(seq(":", $.identifier)))),
-        ">",
+      prec(
+        PREC.primary + 10,
+        seq(
+          "<",
+          commaSep(seq($.dollar_identifier, optional(seq(":", $.identifier)))),
+          ">",
+        ),
       ),
 
     parameter_list: ($) => seq("(", commaSep($.parameter), ")"),
@@ -542,14 +559,14 @@ module.exports = grammar({
       prec.left(
         choice(
           prec(
-            2,
+            PREC.in + 10,
             seq(
               field(
                 "name",
                 choice($.identifier_expression, $.destructure_pattern),
               ),
               "in",
-              field("value", $.expression),
+              field("value", $._expression_rest),
             ),
           ),
           $.if_let_comparison,
@@ -625,7 +642,7 @@ module.exports = grammar({
             ),
           ),
           // in
-          seq("in", $.expression),
+          seq("in", $._expression_rest),
           // String
           seq($.string_pattern_part, repeat1(seq("&", $.string_pattern_part))),
           $.string_literal,
@@ -642,11 +659,11 @@ module.exports = grammar({
           // @
           seq($.binding_pattern, "@", $.match_arm_start),
           // Active
-          seq($.expression, ":", $.match_arm_start),
+          seq($._expression_rest, ":", $.match_arm_start),
           // Binding
           $.binding_pattern,
           // value
-          $.expression,
+          $._expression_rest,
         ),
       ),
 
@@ -707,6 +724,7 @@ module.exports = grammar({
         choice(
           seq("{", commaSep(choice($.expression, $.block)), "}"),
           $.expression,
+          $.block,
         ),
       ),
 
@@ -892,6 +910,8 @@ module.exports = grammar({
         ),
       ),
 
+    type_annotation: ($) => seq("type", ":", $.data_type),
+
     trait_declaration: ($) =>
       seq(
         "trait",
@@ -987,6 +1007,7 @@ module.exports = grammar({
         $._cast_generic_type,
         $._cast_scoped_type,
         $._cast_tuple_type,
+        seq($._cast_type, "?"),
       ),
 
     _cast_generic_type: ($) =>

@@ -1277,7 +1277,27 @@
           "named": true
         },
         {
+          "type": "dollar_type",
+          "named": true
+        },
+        {
+          "type": "ffi_type",
+          "named": true
+        },
+        {
           "type": "generic_parameters",
+          "named": true
+        },
+        {
+          "type": "generic_type",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "scoped_type",
           "named": true
         }
       ]
@@ -2925,11 +2945,11 @@
           "named": true
         },
         {
-          "type": "expression",
+          "type": "dollar_identifier",
           "named": true
         },
         {
-          "type": "identifier",
+          "type": "expression",
           "named": true
         }
       ]

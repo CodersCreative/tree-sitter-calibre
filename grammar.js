@@ -77,6 +77,8 @@ module.exports = grammar({
     [$.ternary, $.iter_expression],
     [$.ternary, $.generator_expression],
     [$.ternary, $.loop_type],
+    [$.call_suffix, $.parens],
+    [$.member_suffix, $.parens],
     [$.string_literal, $.template_interpolation],
   ],
 
@@ -926,11 +928,23 @@ module.exports = grammar({
       seq(
         "impl",
         optional($.generic_parameters),
-        $.data_type,
+        $._impl_type,
         optional(seq("for", $.data_type)),
         "{",
         repeat($.delimited_statement),
         "}",
+      ),
+
+    _impl_type: ($) =>
+      choice(
+        $.identifier,
+        $.generic_type,
+        $.scoped_type,
+        $.dollar_type,
+        $.ffi_type,
+        seq($._impl_type, "?"),
+        prec.left(1, seq($._impl_type, "!", $._impl_type)),
+        prec(2, seq($._impl_type, ".", "mut")),
       ),
 
     // Types
@@ -1068,7 +1082,9 @@ module.exports = grammar({
           seq(
             choice("try", "try!", "try!!", "try?"),
             $.expression,
-            optional(seq(optional(seq(":", $.identifier)), $.block)),
+            optional(
+              seq(optional(seq(":", $.dollar_identifier)), $.block),
+            ),
           ),
         ),
       ),

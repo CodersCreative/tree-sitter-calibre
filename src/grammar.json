@@ -5955,7 +5955,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "data_type"
+          "name": "_impl_type"
         },
         {
           "type": "CHOICE",
@@ -5992,6 +5992,86 @@
         {
           "type": "STRING",
           "value": "}"
+        }
+      ]
+    },
+    "_impl_type": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "identifier"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "generic_type"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "scoped_type"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "dollar_type"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "ffi_type"
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_impl_type"
+            },
+            {
+              "type": "STRING",
+              "value": "?"
+            }
+          ]
+        },
+        {
+          "type": "PREC_LEFT",
+          "value": 1,
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_impl_type"
+              },
+              {
+                "type": "STRING",
+                "value": "!"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_impl_type"
+              }
+            ]
+          }
+        },
+        {
+          "type": "PREC",
+          "value": 2,
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_impl_type"
+              },
+              {
+                "type": "STRING",
+                "value": "."
+              },
+              {
+                "type": "STRING",
+                "value": "mut"
+              }
+            ]
+          }
         }
       ]
     },
@@ -6897,7 +6977,7 @@
                             },
                             {
                               "type": "SYMBOL",
-                              "name": "identifier"
+                              "name": "dollar_identifier"
                             }
                           ]
                         },
@@ -7845,6 +7925,14 @@
     [
       "ternary",
       "loop_type"
+    ],
+    [
+      "call_suffix",
+      "parens"
+    ],
+    [
+      "member_suffix",
+      "parens"
     ],
     [
       "string_literal",

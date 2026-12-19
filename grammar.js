@@ -18,7 +18,7 @@ const PREC = {
   shift: 90,
   bitwise: 80,
   is: 70,
-  in: 60,
+  in: 50,
   comparative: 50,
   and: 40,
   or: 30,
@@ -31,94 +31,43 @@ const multiplicativeOperators = ["*", "/", "%"];
 const additiveOperators = ["+", "-"];
 const bitwiseOperators = ["&", "|", "^"];
 const shiftOperators = [">>", "<<"];
-const comparativeOperators = ["==", "!=", "<", "<=", ">", ">="];
+const comparativeOperators = ["=", "!=", "<", "<=", ">", ">="];
 const rangeOperators = ["..", "..="];
 
 const assignmentOperators = multiplicativeOperators
   .concat(additiveOperators)
   .concat(bitwiseOperators)
-  .concat(shiftOperators)
-  .concat(["&&", "||", "**"])
-  .map((operator) => operator + "=")
-  .concat(":=");
+  .concat([">>", "<<", "&&", "||", "**"])
+  .map((operator) =>
+    typeof operator === "string" ? operator + "=" : operator,
+  )
+  .concat([":="]);
 
-const char = /[^"\n\\]+/;
 const terminator = choice(";", /\n/);
 
-const hexDigit = /[0-9a-fA-F]/;
-const octalDigit = /[0-7]/;
-const decimalDigit = /[0-9]/;
-const binaryDigit = /[01]/;
-
-const hexDigits = seq(hexDigit, repeat(seq(optional("_"), hexDigit)));
-const octalDigits = seq(octalDigit, repeat(seq(optional("_"), octalDigit)));
-const decimalDigits = seq(
-  decimalDigit,
-  repeat(seq(optional("_"), decimalDigit)),
-);
-const binaryDigits = seq(binaryDigit, repeat(seq(optional("_"), binaryDigit)));
-
-const hexLiteral = seq("0", choice("x", "X"), optional("_"), hexDigits);
-const octalLiteral = seq(
-  "0",
-  optional(choice("o", "O")),
-  optional("_"),
-  octalDigits,
-);
-const decimalLiteral = choice(
-  "0",
-  seq(/[1-9]/, optional(seq(optional("_"), decimalDigits))),
-);
-const binaryLiteral = seq("0", choice("b", "B"), optional("_"), binaryDigits);
-
-const decimalExponent = seq(
-  choice("e", "E"),
-  optional(choice("+", "-")),
-  decimalDigits,
-);
-
-const intLiteral = seq(
-  choice(binaryLiteral, decimalLiteral, octalLiteral, hexLiteral),
-  optional(decimalExponent),
-  optional(choice("u", "i", "b")),
-);
-
-const decimalFloatLiteral = choice(
-  seq(decimalDigits, ".", optional(decimalDigits), optional(decimalExponent)),
-  seq(decimalDigits, decimalExponent),
-  seq(".", decimalDigits, optional(decimalExponent)),
-);
-
-const hexExponent = seq(
-  choice("p", "P"),
-  optional(choice("+", "-")),
-  decimalDigits,
-);
-const hexMantissa = choice(
-  seq(optional("_"), hexDigits, ".", optional(hexDigits)),
-  seq(optional("_"), hexDigits),
-  seq(".", hexDigits),
-);
-const hexFloatLiteral = seq("0", choice("x", "X"), hexMantissa, hexExponent);
-
-const floatLiteral = seq(
-  choice(decimalFloatLiteral, hexFloatLiteral),
-  optional("f"),
-);
-const imaginaryLiteral = seq(
-  choice(decimalDigits, intLiteral, floatLiteral),
-  "i",
-);
+const commaSep1 = (rule) => sep1(rule, ",");
+const commaSep = (rule) => optional(commaSep1(rule));
+const sep1 = (rule, separator) =>
+  seq(rule, repeat(seq(separator, rule)), optional(separator));
 
 module.exports = grammar({
   name: "calibre",
 
-  extras: ($) => [/\s/, $.comment],
+  word: ($) => $._identifier_token,
+
+  extras: ($) => [/\s/, $.comment, $.shebang],
 
   conflicts: ($) => [
-    [$.expression, $.key_value],
-    [$.parameter_list, $.function_type],
-    [$.scope_member_expression, $.scoped_type],
+    [$.dollar_identifier, $.identifier_expression],
+    
+    [$.expression, $._member_root_atom],
+    [$.expression, $._member_root_compound],
+    [$.scope_identifier, $._cast_type],
+    [$.identifier_expression, $.scope_identifier],
+    [$.named_scope],
+    [$.named_scope, $.standalone_tag],
+    [$.annotation, $.standalone_tag],
+    [$.string_literal, $.template_interpolation],
   ],
 
   rules: {
@@ -132,153 +81,480 @@ module.exports = grammar({
         choice(
           $.extern_declaration,
           $.var_declaration,
-          $.loop_declaration,
+          $.destructure_declaration,
           $.impl_declaration,
           $.stop_statement,
-          $.type_declaration,
           $.defer_statement,
+          $.emit_statement,
+          $.spawn_statement,
+          $.select_statement,
+          $.import_statement,
+          $.test_declaration,
+          $.type_declaration,
+          $.trait_declaration,
           $.expression,
-          $.tag,
-        $.block,
+          $.annotation,
+          $.standalone_tag,
+          $.block,
+          seq(choice("let", "const"), $.block),
         ),
       ),
 
+    _identifier_token: (_) => /[a-zA-Z_][a-zA-Z0-9_]*/,
+
+    identifier: ($) =>
+      choice(
+        $._identifier_token,
+        "drop",
+        "error",
+      ),
+
+    dollar_identifier: ($) =>
+      choice(seq("$", $.identifier), $.identifier),
+
+    identifier_expression: ($) =>
+      choice($.identifier, seq("$", $.identifier)),
+
+    generic_expression: ($) =>
+      seq(
+        choice($.identifier, seq("$", $.identifier)),
+        repeat1(seq(":<", commaSep1($.generic_argument), ">")),
+      ),
+
+    field_identifier: ($) => alias($.identifier, $.field_identifier),
+    scope_identifier: ($) => alias($.identifier, $.scope_identifier),
+
+    // Literals
+    string_literal: ($) =>
+      prec(
+        PREC.primary,
+        seq(
+          '"',
+          repeat(
+            choice(
+              $.escape_sequence,
+              $.template_interpolation,
+              $.string_content,
+              "{",
+              "}",
+            ),
+          ),
+          '"',
+        ),
+      ),
+
+    string_content: (_) => /[^"\\{}\n]+/,
+
+    escape_sequence: (_) => token.immediate(/\\./),
+
+    template_interpolation: ($) => seq("{", $.expression, "}"),
+
+    int_literal: (_) =>
+      token(/[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?[uib]?/),
+
+    float_literal: (_) =>
+      token(
+        choice(
+          /[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?/,
+          /[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?f/,
+        ),
+      ),
+
+    big_literal: (_) =>
+      token(/[0-9][0-9_]*(\.[0-9][0-9_]*)?([eE][+-]?[0-9][0-9_]*)?g/),
+
+    char_literal: (_) =>
+      token(
+        seq(
+          "'",
+          choice(
+            /[^'\\]/,
+            /\\['"\\nter0]/,
+            /\\x[0-9a-fA-F]{2}/,
+            /\\u\{[0-9a-fA-F]{1,6}\}/,
+          ),
+          "'",
+        ),
+      ),
+
+    literal: ($) =>
+      choice(
+        $.string_literal,
+        $.int_literal,
+        $.float_literal,
+        $.big_literal,
+        $.char_literal,
+      ),
+
+    comment: (_) =>
+      token(choice(seq("//", /.*/), seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/"))),
+
+    shebang: (_) => token(/#![^\n]*/),
+
+    // Expressions
     expression: ($) =>
       choice(
         $.ternary,
         $.not_expression,
         $.type_binary_expression,
+        $.is_expression,
         $.binary_expression,
         $.try_expression,
-        $.emit_expression,
-        $.identifier,
+        $.assignment_expression,
+        $.pipe_expression,
+        $.identifier_expression,
+        $.generic_expression,
         $.func_expression,
-        $.string_literal,
-        $.int_literal,
-        $.float_literal,
-        $.imaginary_literal,
-        $.rune_literal,
-        $.ref,
-        $.deref,
+        $.fn_match_expression,
+        $.generator_expression,
+        $.literal,
+        "null",
+        "$",
         $.parens,
+        $.tuple_expression,
         $.list_literal,
         $.iter_expression,
-        $.assignment_expression,
-        $.object_expression,
+        $.struct_literal,
+        $.enum_literal,
         $.member_expression,
-        $.enum_expression,
-        $.scope_member_expression,
-        $.pipe_expression,
-        $.call_expression,
         $.tagged_template_call,
-        $.generic_expression,
+        $.curry_expression,
+        $.memory_expression,
+        $.dollar_call_expression,
+        $.destructure_assignment_expression,
         $.if_declaration,
         $.match_declaration,
-        $.fn_match_declaration,
-        $.until,
+        $.loop_declaration,
+        $.spawn_statement,
+        $.select_statement,
       ),
 
-    generic_expression: ($) => seq($.identifier, ":<", commaSep1($.data_type), ">"),
+    destructure_assignment_expression: ($) =>
+      prec(PREC.primary - 10, seq($.destructure_pattern, ":=", $.expression)),
 
-    identifier: (_) => /[_\p{XID_Start}][_\p{XID_Continue}]*/,
+    parens: ($) => prec(145, seq("(", $.expression, ")")),
 
-    type_identifier: ($) => prec(PREC.primary, field("name", $.identifier)),
-    scope_identifier: ($) => alias($.identifier, $.scope_identifier),
-    field_identifier: ($) => alias($.identifier, $.field_identifier),
+    tuple_expression: ($) =>
+      prec(
+        PREC.primary,
+        choice(
+          seq("(", ")"),
+          seq("(", $.expression, ",", commaSep($.expression), ")"),
+        ),
+      ),
 
-    until: ($) => seq("until", $.statement),
+    list_literal: ($) =>
+      seq(optional($._list_element_type), "[", commaSep($.expression), "]"),
 
+    iter_expression: ($) =>
+      prec.left(
+        PREC.primary,
+        seq(
+          optional($._list_element_type),
+          "[",
+          $.expression,
+          optional("spawn"),
+          "for",
+          optional($.loop_type),
+          repeat(seq("if", $.expression)),
+          optional(seq("until", $.expression)),
+          "]",
+        ),
+      ),
+
+    struct_literal: ($) =>
+      prec(
+        PREC.primary,
+        choice(
+          seq(".", "(", commaSep($.expression), ")"),
+          seq(
+            choice($.identifier_expression, "."),
+            optional(seq(":<", commaSep1($.generic_argument), ">")),
+            "{",
+            commaSep($.struct_field),
+            "}",
+          ),
+        ),
+      ),
+
+    struct_field: ($) =>
+      choice(
+        seq("..", $.expression),
+        seq($.identifier, optional(seq(":", $.expression))),
+      ),
+
+    enum_literal: ($) =>
+      prec.right(
+        PREC.primary,
+        seq(
+          ".",
+          choice($.dollar_identifier, $.int_literal),
+          optional(seq(":", $.expression)),
+        ),
+      ),
+
+    member_expression: ($) =>
+      prec.left(
+        PREC.primary + 10,
+        choice(
+          seq(
+            field("root", choice($.identifier_expression, $.generic_expression)),
+            repeat1($.member_suffix),
+          ),
+          seq(
+            field("root", $._member_root_atom),
+            $.member_first_suffix,
+            repeat($.member_suffix),
+          ),
+          seq(
+            field("root", $._member_root_compound),
+            choice($.member_first_suffix, $.call_suffix),
+            repeat($.member_suffix),
+          ),
+        ),
+      ),
+
+    _member_root_atom: ($) =>
+      choice(
+        $.literal,
+        "null",
+        $.list_literal,
+        $.iter_expression,
+        $.struct_literal,
+        $.enum_literal,
+      ),
+
+    _member_root_compound: ($) =>
+      choice(
+        "$",
+        $.parens,
+        $.tuple_expression,
+        $.func_expression,
+        $.fn_match_expression,
+        $.generator_expression,
+        $.if_declaration,
+        $.match_declaration,
+        $.loop_declaration,
+        $.curry_expression,
+        $.memory_expression,
+        $.dollar_call_expression,
+      ),
+
+    member_first_suffix: ($) => choice($.access_suffix, $.mutable_suffix),
+
+    member_suffix: ($) =>
+      choice(
+        $.access_suffix,
+        $.mutable_suffix,
+        $.call_suffix,
+        $.index_suffix,
+      ),
+
+
+    access_suffix: ($) =>
+      prec.right(
+        seq(
+          choice(".", "::"),
+          choice($.dollar_identifier, $.int_literal),
+          optional(seq(":", optional($.expression))),
+        ),
+      ),
+
+    mutable_suffix: ($) => seq(".", "mut"),
+
+    call_suffix: ($) =>
+      seq("(", commaSep($.call_argument), ")"),
+
+    index_suffix: ($) =>
+      prec.right(
+        seq(
+          "[",
+          optional($.expression),
+          optional(seq(choice("..", "..="), optional($.expression))),
+          "]",
+          optional("!"),
+        ),
+      ),
+
+    call_argument: ($) =>
+      choice(seq($.dollar_identifier, ":", $.expression), $.expression),
+
+    tagged_template_call: ($) =>
+      prec.left(
+        10,
+        seq(
+          field("caller", $.identifier),
+          $.string_literal,
+          optional(seq("<", "(", commaSep($.expression), ")")),
+        ),
+      ),
+
+    // Functions
+    func_expression: ($) =>
+      seq(
+        "fn",
+        field("generics", optional($.generic_parameters)),
+        field("parameters", optional($.parameter_list)),
+        field("result", optional(seq("->", $.data_type))),
+        field("body", $.block),
+      ),
+
+    fn_match_expression: ($) =>
+      seq(
+        "fn",
+        "match",
+        field("var_type", optional(choice("mut", "const", "let"))),
+        field("generics", optional($.generic_parameters)),
+        field("type", optional($.data_type)),
+        field("default", optional(seq("=", $.expression))),
+        field("return", optional(seq("->", $.data_type))),
+        "{",
+        commaSep($.match_arm),
+        "}",
+      ),
+
+    generator_expression: ($) =>
+      prec.left(
+        PREC.primary,
+        seq(
+          "fn",
+          "(",
+          $.expression,
+          "for",
+          optional($.loop_type),
+          repeat(seq("if", $.expression)),
+          optional(seq("until", $.expression)),
+          ")",
+          optional(seq("->", $.data_type)),
+        ),
+      ),
+
+    generic_parameters: ($) =>
+      seq(
+        "<",
+        commaSep(seq($.dollar_identifier, optional(seq(":", $.identifier)))),
+        ">",
+      ),
+
+    parameter_list: ($) => seq("(", commaSep($.parameter), ")"),
+
+    parameter: ($) =>
+      choice(
+        seq(
+          repeat1(
+            seq(optional(choice("mut", "const", "let")), $.dollar_identifier),
+          ),
+          field("type", optional(seq(":", $.data_type))),
+          field("default", optional(seq(choice("=", ":="), $.expression))),
+        ),
+        seq(
+          $.destructure_pattern,
+          field("type", optional(seq(":", $.data_type))),
+          field("default", optional(seq(choice("=", ":="), $.expression))),
+        ),
+      ),
+
+    // Scopes
+    block: ($) =>
+      prec.left(
+        seq("=>", optional($.named_scope), choice($.scope, $.statement)),
+      ),
+
+    scope: ($) =>
+      prec(
+        PREC.primary,
+        choice(
+          seq("{", "{", repeat($.delimited_statement), "}", "}"),
+          seq("{", optional($.statement_list), "}"),
+        ),
+      ),
+
+    statement_list: ($) => repeat1($.delimited_statement),
+
+    named_scope: ($) =>
+      prec(2, seq("@", $.identifier, optional(seq("[", commaSep($.scope_arg), "]")))),
+
+    scope_arg: ($) =>
+      seq(
+        "$",
+        optional($.identifier),
+        ":=",
+        choice($.expression, seq("type", ":", $.data_type)),
+      ),
+
+    // Declarations
     var_declaration: ($) =>
       prec.left(
         -50,
         seq(
           choice(seq("let", optional("mut")), "const"),
-          commaSep1(
-            seq(optional("mut"), field("name", choice($.identifier, ".."))),
-          ),
+          field("name", $.dollar_identifier),
           field("type", optional(seq(":", $.data_type))),
-          optional(seq("=", field("value", $.statement))),
+          field("value", optional(seq(choice("=", ":="), $.statement))),
         ),
       ),
 
-    defer_statement: ($) => seq("defer", $.statement),
+    destructure_declaration: ($) =>
+      prec.left(-50, seq("let", $.destructure_pattern, ":=", $.expression)),
 
-    block: ($) =>
-      prec.left(
-        seq("=>", 
+    destructure_pattern: ($) =>
+      prec(
+        2,
         choice(
-          seq($.scope_attribute, $.scope_args),
-          seq(optional(seq($.scope_attribute, $.scope_args)), choice($.scope, $.statement)),
-        ))
-      ),
-    scope_attribute: ($) => prec.left(seq("@", $.identifier)),
-
-    scope_args: ($) => seq("[", commaSep($.scope_arg), "]"),
-
-    scope_arg: ($) =>
-      seq(
-        seq("$", $.identifier),
-        "=",
-        choice($.expression, seq("type", ":", $.data_type)),
-      ),
-
-    type_declaration: ($) =>
-      seq(
-        "type",
-        field("name", $.type_identifier),
-        field(
-          "generics",
-          optional(seq(":<", commaSep($.type_identifier), ">")),
-        ),
-        ":=",
-        choice($.data_type, $.enum_declaration, $.struct_declaration),
-      ),
-
-    enum_declaration: ($) =>
-      prec.left(seq("enum", "{", commaSep1($.enum_member_declaration), "}")),
-
-    enum_member_declaration: ($) =>
-      seq(field("name", $.field_identifier), optional(seq(":", $.data_type))),
-
-    struct_declaration: ($) =>
-      prec.left(
         seq(
-          "struct",
-          $.key_type_list_object_val,
+          "(",
+          commaSep(
+            choice(
+              "..",
+              seq(optional(choice("mut", "const", "let")), $.dollar_identifier),
+            ),
+          ),
+          ")",
         ),
-      ),
-
-    tag: ($) =>
-        seq("@", $.identifier, choice(
-          $.scope,
-          $.statement,
-        )
-    ),
-
-    impl_declaration: ($) =>
-      seq(
-        "impl",
-        field("name", $.type_identifier),
-        "{",
-        field("functions", repeat($.var_declaration)),
-        "}",
-      ),
-
-    key_type_list_object_val: ($) =>
-      choice(
         seq(
           "{",
-          commaSep1(
+          commaSep(
             seq(
-              field("name", $.identifier),
-              ":",
-              optional("type"),
-              $.data_type,
+              $.identifier,
+              optional(
+                seq(":", optional(choice("mut", "const", "let")), $.dollar_identifier),
+              ),
             ),
           ),
           "}",
         ),
-        seq("(", field("types", commaSep1($.data_type)), ")"),
+        ),
+      ),
+
+    loop_declaration: ($) =>
+      prec.left(
+        seq(
+          "for",
+          field("type", optional($.loop_type)),
+          field("label", optional(seq("@", $.dollar_identifier))),
+          field("body", $.block),
+          field("otherwise", optional(seq("else", $.block))),
+          field("until", optional(seq("until", $.expression))),
+        ),
+      ),
+
+    loop_type: ($) =>
+      prec.left(
+        choice(
+          prec(
+            2,
+            seq(
+              field(
+                "name",
+                choice($.identifier_expression, $.destructure_pattern),
+              ),
+              "in",
+              field("value", $.expression),
+            ),
+          ),
+          $.if_let_comparison,
+          $.expression,
+        ),
       ),
 
     if_declaration: ($) =>
@@ -289,7 +565,9 @@ module.exports = grammar({
           field("then", $.block),
           field(
             "otherwise",
-            optional(seq("else", choice($.if_declaration, $.block))),
+            optional(
+              seq("else", choice($.if_declaration, $.block, $.scope)),
+            ),
           ),
         ),
       ),
@@ -298,322 +576,465 @@ module.exports = grammar({
       seq(
         "let",
         field("patterns", $.or_list),
-        field("conditionals", optional($.conditionals_list)),
         "<-",
         field("value", $.expression),
       ),
 
-    fn_match_declaration: ($) =>
-      seq(
-        "fn",
-        "match",
-        field("type", optional($.data_type)),
-        field("default", optional(seq("=", $.statement))),
-        field("return", optional(seq("->", $.data_type))),
-        "{",
-        commaSep1($.match_pattern),
-        "}",
-      ),
-
     match_declaration: ($) =>
-      seq(
-        "match",
-        optional(field("value", $.expression)),
-        "{",
-        commaSep1($.match_pattern),
-        "}",
+      prec.left(
+        PREC.primary + 10,
+        seq(
+          "match",
+          optional(field("value", $._match_value)),
+          "{",
+          seq(
+            repeat(seq($.match_arm, ",")),
+            optional($.match_arm),
+            optional(","),
+          ),
+          "}",
+        ),
       ),
 
-    match_pattern: ($) =>
+    _match_value: ($) =>
+      choice(
+        prec(PREC.primary + 20, $.identifier_expression),
+        prec(PREC.primary + 20, $.generic_expression),
+        $.expression,
+      ),
+
+    match_arm: ($) =>
       seq(
         field("values", $.or_list),
-        field("conditionals", optional($.conditionals_list)),
+        field("conditionals", repeat(seq("if", $.expression))),
         field("body", $.block),
       ),
+
+    or_list: ($) => prec.left(1, sep1($.match_arm_start, "|")),
 
     match_arm_start: ($) =>
       prec(
         1,
         choice(
-          "_",
+          // is
           seq(
-            choice(seq("let", optional("mut")), "const"),
-            field("name", $.identifier),
-          ),
-          seq(
-            ".",
-            field("variant", $.field_identifier),
-            optional(seq(":", commaSep1(choice($.identifier, $.key_value)))),
-          ),
-          $.expression,
-        ),
-      ),
-
-    or_list: ($) => sep1($.match_arm_start, "|"),
-    conditionals_list: ($) => prec.left(seq("if", sep1("if", $.statement))),
-
-    loop_declaration: ($) =>
-      prec.left(
-        seq(
-          "for",
-          optional($.loop_type),
-          field("body", $.block),
-          optional(field("until", $.until)),
-          optional(field("otherwise", seq("else", $.block))),
-        ),
-      ),
-
-    loop_type: ($) =>
-      prec.left(
-        choice(
-          prec(
-            2,
-            seq(field("name", $.identifier), "in", field("value", $.statement)),
-          ),
-          $.if_let_comparison,
-          $.expression,
-        ),
-      ),
-
-    func_expression: ($) =>
-      seq(
-        "fn",
-        field("generics", optional(seq("<", commaSep($.type_identifier), ">"))),
-        field("parameters", $.parameter_list),
-        field("result", optional(seq("->", $.data_type))),
-        field("body", $.block),
-      ),
-
-    scope: ($) => prec(PREC.primary, seq("{", optional($.statement_list), "}")),
-    statement_list: ($) => repeat1($.delimited_statement),
-
-    parens: ($) => prec(145, seq("(", $.statement, ")")),
-
-    list_literal: ($) =>
-      seq(optional($.data_type), "[", commaSep($.statement), "]"),
-
-    iter_expression: ($) =>
-      prec.left(
-        seq(
-          optional($.data_type),
-          "[",
-          $.statement,
-          "for",
-          $.loop_type,
-          field("conditionals", optional($.conditionals_list)),
-          optional(field("until", $.until)),
-          "]",
-        ),
-      ),
-
-    deref: ($) => prec.left(seq("*", $.deref_operand)),
-    deref_operand: ($) =>
-      prec.left(choice($.identifier, $.member_expression, $.deref)),
-
-    mutability: ($) => prec.left(choice("&", "&mut", "mut")),
-    ref: ($) => prec.left(seq($.mutability, $.ref_operand)),
-    ref_operand: ($) =>
-      prec.left(choice($.identifier, $.member_expression, $.ref)),
-
-    scope_member_expression: ($) =>
-      prec.left(
-        seq(
-          field("root", $.scope_identifier),
-          field("scope_members", repeat(seq("::", $.scope_identifier))),
-          "::",
-          field("members", $.member_expression),
-        ),
-      ),
-
-    member_expression: ($) =>
-      prec.left(
-        seq(
-          field("root", $.identifier),
-          repeat1(
+            "is",
             choice(
-              seq("[", $.expression, "]"),
-              seq(".", $.field_identifier),
+              seq(".", $.dollar_identifier),
+              seq($.data_type, optional(seq(".", $.dollar_identifier))),
+            ),
+          ),
+          // in
+          seq("in", $.expression),
+          // String
+          seq($.string_pattern_part, repeat1(seq("&", $.string_pattern_part))),
+          $.string_literal,
+          // Rest
+          seq("..", optional(seq(":", $.binding_pattern))),
+          // Tuple
+          seq("(", commaSep($.match_arm_start), ")"),
+          // List
+          seq("[", commaSep($.match_arm_start), "]"),
+          // Struct
+          seq("{", commaSep($.struct_field_pattern), "}"),
+          // Enum
+          seq(".", $.dollar_identifier, optional(seq(":", $.match_arm_start))),
+          // @
+          seq($.binding_pattern, "@", $.match_arm_start),
+          // Active
+          seq($.expression, ":", $.match_arm_start),
+          // Binding
+          $.binding_pattern,
+          // value
+          $.expression,
+        ),
+      ),
+
+    string_pattern_part: ($) =>
+      prec(2, choice($.string_literal, $.binding_pattern)),
+
+    struct_field_pattern: ($) =>
+      seq(
+        $.identifier,
+        optional(
+          seq(
+            ":",
+            choice(
+              seq($.match_arm_start, repeat(seq("|", $.match_arm_start))),
+              $.binding_pattern,
+              $.expression,
             ),
           ),
         ),
       ),
 
-    enum_expression: ($) => prec(PREC.primary,
-      prec.left(
-        seq(
-          field("root", $.identifier),
-          ".",
-          field("variant", $.field_identifier),
-          ":",
-          field("value", $.expression),
-        ),
-      )),
+    binding_pattern: ($) =>
+      seq(optional(choice("mut", "const", "let")), $.dollar_identifier),
 
-    extern_declaration: ($) => prec.left(
-        seq(
-          "extern",
-          $.string_literal,
-          "const",
-          $.identifier,
-          ":=",
-          $.data_type,
-          optional(seq("from", $.string_literal)),
-          optional(seq("as", $.string_literal)),
-        )),
-  
-
+    // Flow
     stop_statement: ($) =>
       prec.right(
         50,
-        choice("break", "continue", seq("return", optional($.expression))),
-      ),
-
-    object_expression: ($) => prec(170, $.key_value),
-
-    pipe_expression: ($) =>
-      prec.left(
-        PREC.pipe,
-        seq(
-          $.statement,
-          repeat1(seq(choice("|>", seq("|:", $.identifier, ">")), $.statement)),
+        choice(
+          seq(
+            "break",
+            optional(seq("@", $.dollar_identifier)),
+            optional($.expression),
+          ),
+          seq("continue", optional(seq("@", $.dollar_identifier))),
+          seq("return", optional($.expression)),
         ),
       ),
 
-    tagged_template_call: ($) =>
-      prec.left(
-        10,
-        seq(
-          field("caller", $.identifier),
-          $.string_literal,
-          optional(seq("<", "(", commaSep($.statement), ")")),
-        ),
-      ),
+    defer_statement: ($) =>
+      prec.right(seq("defer", choice(seq("return", optional($.expression)), $.expression))),
 
-    key_value: ($) =>
-      seq(
-        "{",
-        commaSep1(
+    emit_statement: ($) =>
+      prec.left(
+        PREC.emit,
+        seq(
+          "emit",
           choice(
-            field("value", $.identifier),
-            seq(
-              field("key", $.field_identifier),
-              ":",
-              field("value", $.statement),
-            ),
+            seq($.expression, choice("<-", "->"), $.expression),
+            seq(optional(seq("@", $.identifier)), $.expression),
           ),
         ),
+      ),
+
+    spawn_statement: ($) =>
+      seq(
+        choice("spawn", "spawn@"),
+        choice(
+          seq("{", commaSep(choice($.expression, $.block)), "}"),
+          $.expression,
+        ),
+      ),
+
+    select_statement: ($) =>
+      seq("select", "{", commaSep($.select_arm), "}"),
+
+    select_arm: ($) =>
+      choice(
+        seq($.identifier, $.block),
+        seq($.expression, "<-", $.expression, $.block),
+        seq($.expression, "->", $.expression, $.block),
+      ),
+
+    // Misc
+    type_declaration: ($) =>
+      seq(
+        "type",
+        field(
+          "name",
+          seq(
+            $.dollar_identifier,
+            optional(seq(":<", commaSep1($.data_type), ">")),
+          ),
+        ),
+        ":=",
+        field("definition", $.type_definition),
+      ),
+
+
+    type_definition: ($) =>
+      choice($.error_set_type, $.struct_type, $.enum_type, $.data_type),
+
+    error_set_type: ($) =>
+      prec.right(
+        2,
+        choice(
+        seq(
+          "error",
+          "{",
+          commaSep($.error_variant),
+          "}",
+          repeat(seq("||", $.error_set_part)),
+        ),
+        seq($.data_type, repeat1(seq("||", $.error_set_part))),
+        ),
+      ),
+
+    error_set_part: ($) =>
+      prec(
+        2,
+        choice(
+          seq("error", "{", commaSep($.error_variant), "}"),
+          $.data_type,
+        ),
+      ),
+
+    error_variant: ($) =>
+      seq(
+        repeat($.standalone_tag),
+        repeat1($.identifier),
+        optional(seq(":", $.data_type)),
+        optional(seq(choice("=", ":="), $.expression)),
+      ),
+
+    struct_type: ($) =>
+      prec.right(
+        seq(
+        "struct",
+        optional(
+          choice(
+            seq("{", commaSep($.struct_field_type), "}"),
+            seq("(", commaSep($.tuple_field_type), ")"),
+          ),
+        ),
+        ),
+      ),
+
+    struct_field_type: ($) =>
+      seq(
+        repeat($.standalone_tag),
+        repeat1($.identifier),
+        ":",
+        $.data_type,
+        optional(seq("=", $.expression)),
+      ),
+
+    tuple_field_type: ($) => seq(repeat($.standalone_tag), $.data_type),
+
+    enum_type: ($) => seq("enum", "{", commaSep($.enum_variant), "}"),
+
+    enum_variant: ($) =>
+      seq(
+        repeat($.standalone_tag),
+        repeat1($.identifier),
+        optional(seq(":", $.data_type)),
+        optional(seq("=", $.expression)),
+      ),
+
+    annotation: ($) =>
+      seq(
+        "@",
+        $.identifier,
+        optional(
+          seq(
+            "(",
+            commaSep(choice($.identifier_expression, $.literal, $.member_expression)),
+            ")",
+          ),
+        ),
+        choice(
+          $.var_declaration,
+          $.destructure_declaration,
+          $.type_declaration,
+          $.impl_declaration,
+          $.import_statement,
+          $.test_declaration,
+          $.extern_declaration,
+          $.trait_declaration,
+          $.func_expression,
+          $.fn_match_expression,
+        ),
+      ),
+
+    standalone_tag: ($) =>
+      seq(
+        "@",
+        $.identifier,
+        optional(
+          seq(
+            "(",
+            commaSep(
+              choice($.identifier_expression, $.literal, $.member_expression),
+            ),
+            ")",
+          ),
+        ),
+      ),
+
+    import_statement: ($) =>
+      prec.right(
+        seq(
+          "import",
+          choice(
+            seq("*", "from", $.module_path),
+            seq(
+              choice(
+                $.dollar_identifier,
+                seq("(", commaSep($.import_value), ")"),
+              ),
+              optional(seq("as", $.dollar_identifier)),
+              optional(seq("from", $.module_path)),
+            ),
+            $.module_path,
+          ),
+        ),
+      ),
+
+    import_value: ($) =>
+      choice("*", seq($.dollar_identifier, optional(seq("as", $.dollar_identifier)))),
+
+    module_path: ($) =>
+      prec.left(
+        1,
+        seq($.dollar_identifier, repeat(seq("::", $.dollar_identifier))),
+      ),
+
+    test_declaration: ($) => seq("test", $.string_literal, $.block),
+
+    extern_declaration: ($) =>
+      prec.right(
+        seq(
+        "extern",
+        $.string_literal,
+        "const",
+        $.dollar_identifier,
+        ":=",
+        "fn",
+        optional(seq("(", commaSep($.data_type), ")")),
+        optional(seq("->", $.data_type)),
+        "from",
+        $.string_literal,
+        optional(seq("as", $.string_literal)),
+        ),
+      ),
+
+    trait_declaration: ($) =>
+      seq(
+        "trait",
+        field("name", $.dollar_identifier),
+        optional($.generic_parameters),
+        "{",
+        repeat($.delimited_statement),
         "}",
       ),
 
-    parameter_list: ($) =>
+    impl_declaration: ($) =>
       seq(
-        "(",
-        commaSep(
-          seq(
-            repeat1(field("name", $.identifier)),
-            field("type", optional(seq(":", $.data_type))),
-            field("default", optional(seq("=", $.expression))),
-          ),
-        ),
-        ")",
+        "impl",
+        optional($.generic_parameters),
+        $.data_type,
+        optional(seq("for", $.data_type)),
+        "{",
+        repeat($.delimited_statement),
+        "}",
       ),
 
-    ffi_data_type: ($) =>
-      seq(
-        "@",
-        choice(
-          "u8",
-          "i8",
-          "u16",
-          "i16",
-          "u32",
-          "i32",
-          "u64",
-          "i64",
-          "usize",
-          "isize",
-          "uint",
-          "int",
-          "ushort",
-          "short",
-          "ulong",
-          "long",
-          "ulonglong",
-          "longlong",
-          "f32",
-          "f64",
-          "schar",
-          "uchar",
-        ),
-      ),
-
+    // Types
     data_type: ($) =>
       prec.left(
         PREC.primary,
         choice(
           "null",
-          "int",
-          "uint",
-          "float",
           "dyn",
-          "bool",
-          "big",
-          "str",
-          "char",
-          "range",
-          "struct",
-          $.ffi_data_type,
-          $.pointer_type,
-          $.reference_type,
-          $.tuple_type,
-          $.scoped_type,
-          $.result_type,
-          $.list_type,
-          $.optional_type,
-          $.function_type,
+          $.identifier,
           $.generic_type,
-          $.type_identifier,
+          $.scoped_type,
+          $.tuple_type,
+          $.function_type,
+          $.curry_type,
+          $.ffi_type,
+          $.dollar_type,
+          $.optional_type,
+          $.mutable_type,
+          $.result_type,
         ),
       ),
 
-    pointer_type: ($) => seq("ptr", optional(seq(":<", $.data_type, ">"))),
-    reference_type: ($) => prec.left(seq($.mutability, $.data_type)),
-    tuple_type: ($) => seq("<", commaSep1($.data_type), ">"),
-    scoped_type: ($) => prec.left(seq($.scope_identifier, "::", $.data_type)),
-    result_type: ($) => 
-      prec.left(10, choice(seq("!", $.data_type),  seq($.data_type, "!", $.data_type))),
-    list_type: ($) => seq("list", optional(seq(":<", $.data_type, ">"))),
-    optional_type: ($) => prec.left(10, seq($.data_type, "?")),
-    
-    function_type: ($) =>
-      seq(
-        "fn",
-        "(",
-        optional(commaSep1($.data_type)),
-        ")",
-        "->",
-        $.data_type,
+    generic_type: ($) =>
+      prec(
+        PREC.primary + 10,
+        seq(
+          choice($.identifier, seq("$", $.identifier), "dyn"),
+          ":<",
+          commaSep1($.generic_argument),
+          ">",
+        ),
       ),
 
-    generic_type: ($) => seq($.type_identifier, ":<", commaSep1($.data_type), ">"),
+    scoped_type: ($) =>
+      prec.left(PREC.primary + 10, seq($.scope_identifier, "::", $.data_type)),
 
+    tuple_type: ($) => seq("<", commaSep1($.data_type), ">"),
+
+    function_type: ($) =>
+      prec.right(
+        seq(
+          "fn",
+          optional(seq("(", commaSep($.data_type), ")")),
+          optional(seq("->", $.data_type)),
+        ),
+      ),
+
+    curry_type: ($) =>
+      prec.right(
+        seq("curry", $.data_type, repeat1(seq("->", $.data_type))),
+      ),
+
+    optional_type: ($) => prec.left(10, seq($.data_type, "?")),
+
+    mutable_type: ($) => prec.left(10, seq($.data_type, ".", "mut")),
+
+    result_type: ($) =>
+      prec.left(
+        10,
+        choice(seq("!", $.data_type), seq($.data_type, "!", $.data_type)),
+      ),
+
+    ffi_type: ($) => prec(2, seq("@", $.identifier)),
+
+    dollar_type: ($) => prec(2, seq("$", $.identifier)),
+
+    _cast_type: ($) =>
+      choice(
+        "null",
+        "dyn",
+        $.dollar_type,
+        $.identifier,
+        $._cast_generic_type,
+        $._cast_scoped_type,
+        $._cast_tuple_type,
+      ),
+
+    _cast_generic_type: ($) =>
+      prec(
+        PREC.primary + 10,
+        seq(
+        choice($.identifier, seq("$", $.identifier), "dyn"),
+        ":<",
+        commaSep1($.generic_argument),
+        ">",
+        ),
+      ),
+
+    _cast_scoped_type: ($) =>
+      prec.left(PREC.primary + 10, seq($.scope_identifier, "::", $._cast_type)),
+
+    _cast_tuple_type: ($) => seq("<", commaSep1($._cast_type), ">"),
+
+    _list_element_type: ($) =>
+      choice(
+        $._cast_generic_type,
+        $._cast_scoped_type,
+        $._cast_tuple_type,
+      ),
+
+    generic_argument: ($) => choice($.int_literal, $.data_type),
+
+    // Operators
     ternary: ($) =>
       prec(
         PREC.primary,
         prec.left(
-          seq($.expression, choice(
-            seq("if?", $.expression),
-            seq("if!", $.expression, "else", $.expression),
-            seq("if", $.expression, "else", $.expression),
-        )),
+          seq(
+            $.expression,
+            choice(
+              seq("if?", $.expression),
+              seq("if!", $.expression, "else", $.expression),
+              seq("if", $.expression, "else", $.expression),
+            ),
+          ),
         ),
       ),
 
     assignment_expression: ($) =>
-      prec.left(
+      prec.right(
         -10,
         seq(
-          field("left", choice($.identifier, $.member_expression, $.ternary)),
+          field("left", $.expression),
           field("operator", choice(...assignmentOperators)),
           field("right", $.statement),
         ),
@@ -621,43 +1042,61 @@ module.exports = grammar({
 
     try_expression: ($) =>
       prec(
-        PREC.primary,
+        PREC.primary - 10,
         prec.left(
           seq(
-            "try",
-            optional(
-              choice(
-                "!!",
-                "!",
-                "?",
-              )
-            ),
+            choice("try", "try!", "try!!", "try?"),
             $.expression,
             optional(seq(optional(seq(":", $.identifier)), $.block)),
           ),
         ),
       ),
 
-    emit_expression: ($) => prec(PREC.emit, seq("emit", $.expression)),
+    pipe_expression: ($) =>
+      prec.left(
+        PREC.pipe,
+        seq(
+          $.expression,
+          repeat1(
+            seq(choice("|>", seq("|:", $.identifier, ">")), $.expression),
+          ),
+        ),
+      ),
 
     not_expression: ($) =>
       prec(
         PREC.unary,
-        seq(field("operator", choice("-", "!")), field("operand", $.statement)),
+        seq(field("operator", choice("-", "!")), field("operand", $.expression)),
       ),
 
-    call_expression: ($) =>
-      prec(
-        PREC.primary,
-        seq(
-          field("caller", $.identifier),
-          optional(seq(":<", commaSep1($.data_type), ">")),
-          field("args", $.argument_list),
+    type_binary_expression: ($) =>
+      choice(
+        ...[
+          [PREC.as, "as"],
+          [PREC.as, "as!"],
+          [PREC.as, "as?"],
+        ].map(([p, op]) =>
+          _binary_op(
+            p,
+            field("left", $.expression),
+            op,
+            field("type", $._cast_type),
+          ),
         ),
       ),
 
-    argument_list: ($) =>
-      choice(seq("(", commaSep($.statement), ")"), $.string_literal),
+    is_expression: ($) =>
+      prec.left(
+        PREC.is,
+        seq(
+          field("left", $.expression),
+          "is",
+          choice(
+            seq(".", $.dollar_identifier),
+            seq($._cast_type, optional(seq(".", $.dollar_identifier))),
+          ),
+        ),
+      ),
 
     binary_expression: ($) =>
       choice(
@@ -677,105 +1116,36 @@ module.exports = grammar({
             p,
             field("left", $.expression),
             op,
-            field("right", $.expression),
+            field("right", $.statement),
           ),
         ),
       ),
 
-    type_binary_expression: ($) =>
-      choice(
-        ...[
-          [PREC.as, "as"],
-          [PREC.as, "as!"],
-          [PREC.as, "as?"],
-          [PREC.is, "is"],
-        ].map(([p, op]) =>
-          _binary_op(
-            p,
-            field("left", $.expression),
-            op,
-            field("type", $.data_type),
-          ),
-        ),
-      ),
+    curry_expression: ($) => prec(PREC.primary - 10, seq("curry", $.expression)),
 
-    string_literal: ($) =>
+    memory_expression: ($) =>
       prec(
-        PREC.primary,
-        seq('"', repeat(choice($.escape_sequence, char)), token.immediate('"')),
+        PREC.primary - 10,
+        choice(
+          seq("drop", $.dollar_identifier),
+          seq(choice("move", "clone"), $.expression),
+        ),
       ),
 
-    escape_sequence: (_) =>
-      token.immediate(
+    dollar_call_expression: ($) =>
+      prec(
+        PREC.primary - 10,
         seq(
-          "\\",
-          choice(
-            /[^xuU]/,
-            /\d{2,3}/,
-            /x[0-9a-fA-F]{2,}/,
-            /u[0-9a-fA-F]{4}/,
-            /U[0-9a-fA-F]{8}/,
+          "$(",
+          commaSep(
+            choice(seq($.dollar_identifier, ":", $.expression), $.expression),
           ),
+          ")",
         ),
-      ),
-
-    int_literal: (_) => prec(PREC.primary, token(intLiteral)),
-    float_literal: (_) => prec(PREC.primary, token(floatLiteral)),
-    imaginary_literal: (_) => prec(PREC.primary, token(imaginaryLiteral)),
-
-    rune_literal: (_) =>
-      prec(
-        PREC.primary,
-        token(
-          seq(
-            "'",
-            choice(
-              /[^'\\]/,
-              seq(
-                "\\",
-                choice(
-                  seq("x", hexDigit, hexDigit),
-                  seq(octalDigit, octalDigit, octalDigit),
-                  seq("u", hexDigit, hexDigit, hexDigit, hexDigit),
-                  seq(
-                    "U",
-                    hexDigit,
-                    hexDigit,
-                    hexDigit,
-                    hexDigit,
-                    hexDigit,
-                    hexDigit,
-                    hexDigit,
-                    hexDigit,
-                  ),
-                  choice("a", "b", "f", "n", "r", "t", "v", "\\", "'", '"'),
-                ),
-              ),
-            ),
-            "'",
-          ),
-        ),
-      ),
-
-    comment: (_) =>
-      token(
-        choice(seq("//", /.*/), seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/")),
       ),
   },
 });
 
 function _binary_op(precedence, left, operator, right) {
   return prec.left(precedence, seq(left, field("operator", operator), right));
-}
-
-function sep1(rule, separator) {
-  return seq(rule, repeat(seq(separator, rule)));
-}
-
-function commaSep1(rule) {
-  return sep1(rule, ",");
-}
-
-function commaSep(rule) {
-  return optional(commaSep1(rule));
 }

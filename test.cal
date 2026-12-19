@@ -1,75 +1,137 @@
-const test_str = fn(splits : list:<str>, inputs : list:<str>, extra : bool, extra2 : int) => {
-	print(move splits);
-	print(move inputs);
-	print("extra : " & extra & " and " & extra2);
+import (Channel, WaitGroup) from std::async;
+
+type NumType := struct { num : int };
+
+@overload("+") fn(self : NumType, value : int) -> int => return self.num + value;
+
+@overload("/") fn(self : NumType, value : int) -> int => return self.num / value;
+
+let => @mult_scope [$ident := adder_int, $t := type : int] const $ident := fn(first second : $t) -> $t => {
+	print("multiplyer");
+
+	return first * second;
 };
 
-const main = fn () => {
-	let name = "Ty";
-	let age = "10";
-	test_str"Hello, my name is {name} and I'm {age} years old!" <(true, 900003);
+=> @mult_scope {};
+=> @mult_scope [$ident := adder_float, $t := type : float] {};
+=> @mult_scope [$ident := adder_flt, $t := type : float] {};
 
-	match age {
-		"10" => print("match with value : 10"),
-		"Hi" => print("Hi"),
-	}
-	
-	match {
-		age == "10" => print("match w/o value : " & age),
-		name == "Hi" => print("Hi"),
-	}
+const print_text := fn(values : list:<str>) => print(values);
 
-	=> {
-		defer print("end of scope");
-		// Defers are only evaluated when performed so they wont capture values from this scope only the scope they're defered to.
-		defer return print("end of func");
-		// end of scope printed here
+const main :=
+	fn => {
+		let name := "Ty";
+		let age := "10";
+
+		let txt : str = fmt"Hello, my name is {name} and I'm {age} years old!";
+		print(txt);
+
+		print(adder_float(90, 10.6));
+
+		print("piping");
+
+		40f
+			|: forty > (curry adder_float)(forty)
+			|> $(80)
+			|> print($);
+
+		print("overload");
+		let mut num := NumType { num : 10 };
+		let res := num + 10;
+		print(res);
+		let res := (num + 90) / 2;
+		print(res);
+		print("overload done");
+
+		// The inputs get combined into a list
+		print_text("1", "2", "6");
+
+		let mut d := [
+			[2, 0, 4],
+			[1, 9, 3],
+			[4, 7, 9],
+			[9, 0, 1]
+		];
+
+		let lst := list:<int>[2, 0, 4];
+
+		let mtchfn := fn match str -> int {
+			"hello" => return 0,
+			_ => return 10
+		};
+
+		print(mtchfn("he"));
+
+		let mut match_res : int = match "hello" {
+			"hello" => emit 0,
+			_ => emit 10
+		};
+
+		print(match_res);
+
+		let => @add_scope [$first := 9f, $second := 11f, $t := type : float] {
+			// match_res will be captured at the call_site
+			let sum : $t = $first + $second + match_res as! $t;
+			print("add_scope: ");
+			print(sum);
+		};
+
+		=> @add_scope {};
+
+		match_res := 60;
+
+		=> @add_scope {};
+		=> @add_scope [$first := (5f / 99f)] {};
+		=> @add_scope [$first := 30, $second := 70, $t := type : int] {{}};
+
+		// Now it doesn't create a new scope overriding the default implementation
+		print(sum + 10);
+
+		let mut correct := -10;
+		let mut other := -10;
+
+		let hello := try ok("Yesssss") : hello => {
+			print("Nooooo");
+			emit "wow";
+		};
+
+		print(hello);
+
+		correct if 8 = 9 else other if false else other := 0;
+
+		// until allows you to end test the loop with the condition only breaking at the end of each iteration
+		for i in 0..10 => print("hello") until true;
+
+		// until also works with list comprehensions
+		let lst := [10 for i in 10 until i > 4];
+		print(lst as! str);
+
+		print(correct);
+		print(other);
+
+		// for i in 0..5 => print(i);
+		let mut sum_ch := Channel:<int>.new();
+		let mut fac_ch := Channel:<int>.new();
+
+		let wg := spawn {=> {
+			let mut s := 0;
+			for i in 0..1000 => s += i;
+			emit sum_ch <- s;
+		}, => {
+			let mut f := 1;
+			for i in 1..6 => f *= i;
+			emit fac_ch <- f;
+		}};
+
+		wg.wait();
+		let sum := try sum_ch.get() => 0;
+
+		let fac := match fac_ch.get() {
+			.Some : let v => emit v,
+			.None => emit 0
+		};
+
+		print("parallel sum=" & sum);
+		print("parallel fac=" & fac);
+		print("Ho");
 	};
-
-	print(bmi(52.5, 1.65));
-	print("fac -> " & factorial(5));
-	print(lock(3, 4,6));
-	a_fn();
-	a_two_fn();
-
-	let tri = is_a_triangle(10f, 20f);
-	print(tri);
-	let tri = tri(10f);
-	print(move tri);
-	// end of func printed here
-	null;
-};
-
-const a_fn = fn() => {
-	let mut a = 1;
-	print(a + => {
-		a += 1;
-		a;
-	});
-}
-
-const a_two_fn = fn() => {
-	let mut a = 1;
-
-	let f = fn() => {
-		a += 1;
-		a;	
-	};
-
-	print(a + f());
-}
-
-const bmi = fn (mass height : float) -> float => mass / height ** 2;
-
-const is_a_triangle = fn (a b c : float) -> bool => a + b > c && b + c > a && c + a > b;
-
-const heron = fn (a b c : float) -> float => {
-	let p = (a + b + c) / 2;
-	(p * (p - a) * (p - b) * (p - c)) ** 0.5;
-};
-
-const area_of_triangle = fn (a b c : float) -> float? => if is_a_triangle(a, b, c) => some(heron(a, b, c)) else => none;
-
-const factorial = fn (x : int) -> int => if x <= 1 => 1 else => x * factorial(x - 1);
-
-const lock = fn(c d e:  int) -> bool => if c*d> e => true else => false ;

@@ -1,33 +1,145 @@
-; Function calls
-(call_expression
-  caller: (identifier) @function)
+; Literals and comments
+(comment) @comment
+(shebang) @comment
+(string_literal) @string
+(escape_sequence) @string.escape
+(int_literal) @number
+(float_literal) @number
+(big_literal) @number
+(char_literal) @character
 
-(call_expression
-  caller: (identifier) @function.builtin
-  (#match? @function.builtin "^(trim|print|len|range|ok|err|some|discriminant)$"))
+; Types
+(data_type) @type
+(generic_type) @type
+(scoped_type) @type
+(tuple_type) @type
+(function_type) @type
+(curry_type) @type
+(optional_type) @type
+(mutable_type) @type
+(result_type) @type
+(ffi_type) @type
+(dollar_type) @type
 
+; Declarations
+(var_declaration
+  name: (dollar_identifier) @variable)
+
+(type_declaration
+  name: (dollar_identifier) @type)
+
+(trait_declaration
+  name: (dollar_identifier) @type)
+
+(parameter
+  (dollar_identifier) @variable.parameter)
+
+; Identifiers
+(identifier) @variable
+(dollar_identifier) @variable
+(scope_identifier) @module
+(struct_field
+  (identifier) @property)
+(struct_field_type
+  (identifier) @property)
+
+; Member access and calls
+(access_suffix) @property
 (tagged_template_call
   caller: (identifier) @function)
 
-(enum_member_declaration
-  name: (field_identifier) @variable.member)
+; Annotations and scopes
+(annotation) @attribute
+(standalone_tag) @attribute
+(named_scope) @attribute
+(scope_arg) @variable
 
-(type_declaration
-  name: (field_identifier) @type.definition)
+; Keywords
+[
+  "as"
+  "as!"
+  "as?"
+  "break"
+  "const"
+  "continue"
+  "curry"
+  "defer"
+  "drop"
+  "dyn"
+  "else"
+  "emit"
+  "error"
+  "extern"
+  "fn"
+  "for"
+  "if"
+  "impl"
+  "import"
+  "in"
+  "is"
+  "let"
+  "match"
+  "move"
+  "mut"
+  "null"
+  "return"
+  "select"
+  "spawn"
+  "spawn@"
+  "struct"
+  "test"
+  "trait"
+  "try"
+  "try!"
+  "try!!"
+  "try?"
+  "type"
+  "until"
+] @keyword
 
-; Attributes and Scopes
-(scope_attribute) @attribute
-(scope_definition "=>" @punctuation.special)
-
-; Identifiers
-(data_type) @type
-(type_identifier) @type
-(field_identifier) @property
-(identifier) @variable
-(scope_identifier) @module
+; Operators
+[
+  "!="
+  "!"
+  "-"
+  "->"
+  "+"
+  "-="
+  "+="
+  "*="
+  "/="
+  "%="
+  "&="
+  "|="
+  "^="
+  "&&="
+  "||="
+  "**="
+  "<<="
+  ">>="
+  ":="
+  "<-"
+  "="
+  "<"
+  "<="
+  ">"
+  ">="
+  ".."
+  "..="
+  "**"
+  "*"
+  "/"
+  "%"
+  "&"
+  "|"
+  "^"
+  "&&"
+  "||"
+  "<<"
+  ">>"
+] @operator
 
 ; Punctuation
-"->" @punctuation.special
 "=>" @punctuation.special
 "|>" @punctuation.special
 "|:" @punctuation.special
@@ -36,6 +148,8 @@
 "." @punctuation.delimiter
 "," @punctuation.delimiter
 ":" @punctuation.delimiter
+"@" @punctuation.special
+"$" @punctuation.special
 
 "(" @punctuation.bracket
 ")" @punctuation.bracket
@@ -45,94 +159,3 @@
 "}" @punctuation.bracket
 "<" @punctuation.bracket
 ">" @punctuation.bracket
-
-; Operators
-(mutability) @keyword
-[
-  "-"
-  "-="
-  "!"
-  "!="
-  ".."
-  "..="
-  "**"
-  "*"
-  "*="
-  "/"
-  "/="
-  "&"
-  "&&"
-  "&="
-  "%"
-  "%="
-  "^"
-  "^="
-  "+"
-  "+="
-  "<"
-  "<<"
-  "<<="
-  "="
-  "=="
-  ">"
-  ">="
-  ">>"
-  ">>="
-  "|"
-  "|="
-  "||"
-  "in"
-  "as"
-  "is"
-] @operator
-
-; Keywords
-[
-  "emit"
-  "extern"
-  "break"
-  "match"
-  "const"
-  "continue"
-  "async"
-  "try"
-  "impl"
-  "for"
-  "fn"
-  "let"
-  "struct"
-  "until"
-  "defer"
-  "debug"
-  "@overload"
-] @keyword
-
-"return" @keyword.return
-
-[
-  "if"
-  "else"
-] @keyword.conditional
-
-[
-  "struct"
-  "enum"
-  "type"
-] @keyword.type
-
-; Literals
-[
-  (string_literal)
-  (rune_literal)
-] @string
-
-(escape_sequence) @string.escape
-
-[
-  (int_literal)
-  (imaginary_literal)
-] @number
-
-(float_literal) @number.float
-
-(comment) @comment

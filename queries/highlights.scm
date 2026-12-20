@@ -97,9 +97,22 @@
 (access_suffix
   (dollar_identifier) @property)
 
-(index_suffix) @punctuation.delimiter
-(call_suffix) @punctuation.delimiter
-(member_suffix) @punctuation.delimiter
+; Calls
+(member_expression
+  root: (identifier_expression
+    (identifier) @function.call)
+  (member_suffix
+    (call_suffix)))
+
+(member_expression
+  (member_expression
+    (member_suffix
+      (access_suffix
+        (dollar_identifier) @function.call)))
+  (member_suffix
+    (call_suffix)))
+
+(dollar_call_expression) @function.call
 
 ; Scopes
 (annotation) @attribute
@@ -108,47 +121,74 @@
 (type_annotation) @attribute
 
 ; Keywords
+"null" @constant
+"error" @keyword
+
+; Control flow
 [
-  "as"
-  "as!"
-  "as?"
-  "break"
-  "const"
-  "continue"
-  "curry"
-  "defer"
-  "drop"
-  "dyn"
-  "else"
-  "emit"
-  "error"
-  "extern"
-  "fn"
-  "for"
   "if"
-  "impl"
-  "import"
-  "in"
-  "is"
-  "let"
+  "else"
   "match"
-  "move"
-  "mut"
-  "null"
-  "return"
+  "for"
+  "until"
   "select"
-  "spawn"
-  "spawn@"
-  "struct"
-  "test"
-  "trait"
   "try"
   "try!"
   "try!!"
   "try?"
+] @keyword.control
+
+; Functions
+[
+  "fn"
+  "curry"
+] @keyword.function
+
+; Flow
+[
+  "return"
+  "break"
+  "continue"
+] @keyword.return
+
+; Imports
+[
+  "import"
+] @keyword.import
+
+; Types
+[
   "type"
-  "until"
-] @keyword
+  "trait"
+  "impl"
+  "struct"
+  "enum"
+  "dyn"
+] @keyword.type
+
+; Operators
+[
+  "as"
+  "as!"
+  "as?"
+  "is"
+  "in"
+] @keyword.operator
+
+; Modifiers
+[
+  "let"
+  "const"
+  "mut"
+  "move"
+  "drop"
+  "defer"
+  "spawn"
+  "spawn@"
+  "emit"
+  "extern"
+  "test"
+] @keyword.modifier
 
 ; Operators
 [

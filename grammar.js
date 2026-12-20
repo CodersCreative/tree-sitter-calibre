@@ -77,6 +77,8 @@ module.exports = grammar({
     [$.ternary, $.iter_expression],
     [$.ternary, $.generator_expression],
     [$.ternary, $.loop_type],
+    [$.expression, $._iter_condition],
+    [$.ternary, $._iter_condition],
     [$.call_suffix, $.parens],
     [$.member_suffix, $.parens],
     [$.string_literal, $.template_interpolation],
@@ -92,6 +94,7 @@ module.exports = grammar({
     [$.match_arm_start, $.struct_literal],
     [$.struct_field_pattern, $.destructure_pattern],
     [$._expression_rest, $.assignable_expression],
+    [$._expression_rest, $._match_pattern_item],
   ],
 
   rules: {
@@ -295,8 +298,8 @@ module.exports = grammar({
           optional("spawn"),
           "for",
           optional($.loop_type),
-          repeat(seq("if", $.expression)),
-          optional(seq("until", $.expression)),
+          repeat($._iter_condition),
+          optional($._iter_until),
           "]",
         ),
       ),
@@ -479,8 +482,8 @@ module.exports = grammar({
           $.expression,
           "for",
           optional($.loop_type),
-          repeat(seq("if", $.expression)),
-          optional(seq("until", $.expression)),
+          repeat($._iter_condition),
+          optional($._iter_until),
           ")",
           optional(seq("->", $.data_type)),
         ),
@@ -696,12 +699,12 @@ module.exports = grammar({
           // Tuple
           prec.dynamic(
             100,
-            seq("(", commaSep($.match_arm_start), ")"),
+            seq("(", commaSep($._match_pattern_item), ")"),
           ),
           // List
           prec.dynamic(
             100,
-            seq("[", commaSep($.match_arm_start), "]"),
+            seq("[", commaSep($._match_pattern_item), "]"),
           ),
           // Struct
           prec.dynamic(
@@ -723,6 +726,16 @@ module.exports = grammar({
         ),
       ),
 
+    _iter_condition: ($) => prec.dynamic(1000, seq("if", $._expression_rest)),
+
+    _iter_until: ($) => seq("until", $._expression_rest),
+
+    _match_pattern_item: ($) =>
+      prec.dynamic(
+        100,
+        choice($.match_arm_start, $.literal, $.binding_pattern),
+      ),
+
     string_pattern_part: ($) =>
       prec(2, choice($.string_literal, $.binding_pattern)),
 
@@ -733,7 +746,7 @@ module.exports = grammar({
           seq(
             ":",
             choice(
-              seq($.match_arm_start, repeat(seq("|", $.match_arm_start))),
+              seq($._match_pattern_item, repeat(seq("|", $._match_pattern_item))),
               $.binding_pattern,
               $.expression,
             ),

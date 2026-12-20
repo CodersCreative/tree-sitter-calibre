@@ -159,3 +159,16 @@
 "}" @punctuation.bracket
 "<" @punctuation.bracket
 ">" @punctuation.bracket
+
+; Match and destructure patterns
+(struct_field_pattern
+  (identifier) @property)
+
+(destructure_pattern
+  (identifier) @property)
+
+(enum_literal) @constant
+
+(module_path) @module
+
+(import_value) @module

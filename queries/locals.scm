@@ -1,0 +1,60 @@
+; Scopes
+[
+  (block)
+  (scope)
+  (statement_list)
+  (parameter_list)
+  (match_declaration)
+  (match_arm)
+  (loop_declaration)
+  (if_declaration)
+  (select_statement)
+  (func_expression)
+  (fn_match_expression)
+] @scope
+
+; Definitions
+(var_declaration
+  name: (dollar_identifier) @definition.var)
+
+(type_declaration
+  name: (_) @definition.type)
+
+(trait_declaration
+  name: (dollar_identifier) @definition.type)
+
+(parameter
+  (dollar_identifier) @definition.parameter)
+
+(parameter
+  (destructure_pattern
+    (dollar_identifier) @definition.var))
+
+(binding_pattern
+  (dollar_identifier) @definition.var)
+
+(destructure_declaration
+  (destructure_pattern
+    (dollar_identifier) @definition.var))
+
+(destructure_assignment_expression
+  (destructure_pattern
+    (dollar_identifier) @definition.var))
+
+(import_statement
+  (module_path) @definition.module)
+
+(import_statement
+  (import_value) @definition.var)
+
+(named_scope
+  (identifier) @definition.namespace)
+
+; References
+(identifier_expression
+  (identifier) @reference)
+
+(scope_identifier) @reference
+
+(access_suffix
+  (dollar_identifier) @reference)

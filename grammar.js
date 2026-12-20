@@ -43,7 +43,7 @@ const assignmentOperators = multiplicativeOperators
   )
   .concat([":="]);
 
-const terminator = choice(";", /\n/);
+const terminator = ";";
 
 const commaSep1 = (rule) => sep1(rule, ",");
 const commaSep = (rule) => optional(commaSep1(rule));
@@ -80,6 +80,18 @@ module.exports = grammar({
     [$.call_suffix, $.parens],
     [$.member_suffix, $.parens],
     [$.string_literal, $.template_interpolation],
+    [$.member_expression, $.member_suffix],
+    [$.member_expression, $.enum_literal],
+    [$.member_suffix, $.enum_literal],
+    [$.member_expression, $.tuple_expression],
+    [$.call_suffix, $.tuple_expression],
+    [$.member_expression, $.list_literal],
+    [$.index_suffix, $.list_literal],
+    [$.match_arm_start, $.destructure_pattern],
+    [$.match_arm_start, $.tuple_expression],
+    [$.match_arm_start, $.struct_literal],
+    [$.struct_field_pattern, $.destructure_pattern],
+    [$._expression_rest, $.assignable_expression],
   ],
 
   rules: {
@@ -144,18 +156,21 @@ module.exports = grammar({
     string_literal: ($) =>
       prec(
         PREC.primary,
-        seq(
-          '"',
-          repeat(
-            choice(
-              $.escape_sequence,
-              $.template_interpolation,
-              $.string_content,
-              "{",
-              "}",
+        choice(
+          token(/"([^"\\{}\n]|\\.)*"/),
+          seq(
+            '"',
+            repeat(
+              choice(
+                $.escape_sequence,
+                $.template_interpolation,
+                $.string_content,
+                "{",
+                "}",
+              ),
             ),
+            '"',
           ),
-          '"',
         ),
       ),
 
@@ -246,6 +261,13 @@ module.exports = grammar({
         $.select_statement,
       ),
 
+    assignable_expression: ($) =>
+      choice(
+        $.identifier_expression,
+        $.generic_expression,
+        $.member_expression,
+      ),
+
     destructure_assignment_expression: ($) =>
       prec(PREC.primary - 10, seq($.destructure_pattern, ":=", $.expression)),
 
@@ -315,18 +337,17 @@ module.exports = grammar({
         choice(
           seq(
             field("root", choice($.identifier_expression, $.generic_expression)),
-            repeat1($.member_suffix),
+            $.member_suffix,
           ),
           seq(
             field("root", $._member_root_atom),
             $.member_first_suffix,
-            repeat($.member_suffix),
           ),
           seq(
             field("root", $._member_root_compound),
             choice($.member_first_suffix, $.call_suffix),
-            repeat($.member_suffix),
           ),
+          seq($.member_expression, $.member_suffix),
         ),
       ),
 
@@ -354,9 +375,18 @@ module.exports = grammar({
         $.curry_expression,
         $.memory_expression,
         $.dollar_call_expression,
+        $.try_expression,
+        $.type_binary_expression,
+        $.is_expression,
       ),
 
-    member_first_suffix: ($) => choice($.access_suffix, $.mutable_suffix),
+    member_first_suffix: ($) =>
+      choice(
+        $.access_suffix,
+        $.mutable_suffix,
+        $.call_suffix,
+        $.index_suffix,
+      ),
 
     member_suffix: ($) =>
       choice(
@@ -368,27 +398,38 @@ module.exports = grammar({
 
 
     access_suffix: ($) =>
-      prec.right(
-        seq(
-          choice(".", "::"),
-          choice($.dollar_identifier, $.int_literal),
-          optional(seq(":", optional($.expression))),
+      prec.dynamic(
+        1,
+        prec.right(
+          PREC.primary + 20,
+          seq(
+            choice(".", "::"),
+            choice($.dollar_identifier, $.int_literal),
+            optional(seq(":", optional($.expression))),
+          ),
         ),
       ),
 
-    mutable_suffix: ($) => seq(".", "mut"),
+    mutable_suffix: ($) =>
+      prec.dynamic(1, prec(PREC.primary + 20, seq(".", "mut"))),
 
     call_suffix: ($) =>
-      seq("(", commaSep($.call_argument), ")"),
+      prec.dynamic(
+        1,
+        prec(PREC.primary + 20, seq("(", commaSep($.call_argument), ")")),
+      ),
 
     index_suffix: ($) =>
-      prec.right(
-        seq(
-          "[",
-          optional($.expression),
-          optional(seq(choice("..", "..="), optional($.expression))),
-          "]",
-          optional("!"),
+      prec.dynamic(
+        1,
+        prec.right(
+          PREC.primary + 20,
+          seq(
+            "[",
+            optional($.expression),
+            optional(seq(choice("..", "..="), optional($.expression))),
+            choice(token.immediate("]!"), "]"),
+          ),
         ),
       ),
 
@@ -617,6 +658,8 @@ module.exports = grammar({
 
     _match_value: ($) =>
       choice(
+        prec(PREC.primary + 20, $.struct_literal),
+        prec(PREC.primary + 20, $.member_expression),
         prec(PREC.primary + 20, $.identifier_expression),
         prec(PREC.primary + 20, $.generic_expression),
         $.expression,
@@ -633,7 +676,7 @@ module.exports = grammar({
 
     match_arm_start: ($) =>
       prec(
-        1,
+        PREC.primary + 20,
         choice(
           // is
           seq(
@@ -651,11 +694,22 @@ module.exports = grammar({
           // Rest
           seq("..", optional(seq(":", $.binding_pattern))),
           // Tuple
-          seq("(", commaSep($.match_arm_start), ")"),
+          prec.dynamic(
+            100,
+            seq("(", commaSep($.match_arm_start), ")"),
+          ),
           // List
-          seq("[", commaSep($.match_arm_start), "]"),
+          prec.dynamic(
+            100,
+            seq("[", commaSep($.match_arm_start), "]"),
+          ),
           // Struct
-          seq("{", commaSep($.struct_field_pattern), "}"),
+          prec.dynamic(
+            100,
+            seq("{", commaSep($.struct_field_pattern), "}"),
+          ),
+          // Destructure
+          prec.dynamic(-100, $.destructure_pattern),
           // Enum
           seq(".", $.dollar_identifier, optional(seq(":", $.match_arm_start))),
           // @
@@ -1069,7 +1123,7 @@ module.exports = grammar({
       prec.right(
         -10,
         seq(
-          field("left", $.expression),
+          field("left", $.assignable_expression),
           field("operator", choice(...assignmentOperators)),
           field("right", $.statement),
         ),
@@ -1077,7 +1131,7 @@ module.exports = grammar({
 
     try_expression: ($) =>
       prec(
-        PREC.primary - 10,
+        -10,
         prec.left(
           seq(
             choice("try", "try!", "try!!", "try?"),

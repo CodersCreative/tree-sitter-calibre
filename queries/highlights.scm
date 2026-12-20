@@ -10,6 +10,10 @@
 (float_literal) @number
 (big_literal) @number
 
+; Generic variables (overridden by more specific captures below)
+(identifier) @variable
+(dollar_identifier) @variable
+
 ; Types
 (data_type) @type
 (generic_type) @type
@@ -26,6 +30,8 @@
 (struct_type) @type
 (enum_type) @type
 (data_type
+  (identifier) @type)
+(generic_type
   (identifier) @type)
 (enum_type
   (enum_variant
@@ -84,8 +90,6 @@
   (binding_pattern) @variable)
 
 ; Identifiers
-(identifier) @variable
-(dollar_identifier) @variable
 (scope_identifier) @module
 (module_path) @module
 (scope_arg) @variable
